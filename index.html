@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>The Pronoun Pocket</title>
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.6/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap');
+        
+        body { 
+            font-family: 'Fredoka', sans-serif; 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #1e293b; 
+            touch-action: manipulation;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        .animate-in { animation: fadeIn 0.4s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+
+        .shake { animation: shakeError 0.4s ease-in-out; }
+        @keyframes shakeError {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+
+        /* Sparkle container for the blank space */
+        .sparkle-container {
+            position: relative;
+            background: rgba(255,255,255,0.1);
+            border-bottom: 4px dashed #64748b;
+            min-width: 80px;
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            margin: 0 8px;
+            transition: all 0.3s;
+        }
+        
+        .sparkle-glow {
+            border-bottom: 4px solid #fde047;
+            background: rgba(253, 224, 71, 0.2);
+            box-shadow: 0 0 15px rgba(253, 224, 71, 0.5);
+        }
+
+        /* Button hover/active states for big thumb targets */
+        .thumb-btn {
+            box-shadow: 0 8px 0 0 #0f172a, 0 15px 20px rgba(0,0,0,0.4);
+            transition: all 0.1s;
+        }
+        .thumb-btn:active {
+            transform: translateY(8px);
+            box-shadow: 0 0px 0 0 #0f172a, 0 5px 10px rgba(0,0,0,0.4);
+        }
+
+        /* Flying token animation */
+        .flying-token {
+            position: fixed;
+            z-index: 100;
+            transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+            pointer-events: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            color: #1e293b;
+            text-transform: lowercase;
+        }
+    </style>
+</head>
+<body class="text-white flex flex-col h-[100dvh]">
+    <div id="root" class="w-full h-full flex flex-col max-w-md mx-auto relative bg-slate-800 shadow-2xl"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- Audio System ---
+        const AudioEngine = {
+            ctx: null,
+            init() {
+                if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+            },
+            playPop() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(400, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(800, this.ctx.currentTime + 0.1);
+                gain.gain.setValueAtTime(0, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.4, this.ctx.currentTime + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.2);
+                osc.start(); osc.stop(this.ctx.currentTime + 0.2);
+            },
+            playError() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(100, this.ctx.currentTime + 0.2);
+                gain.gain.setValueAtTime(0, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.2, this.ctx.currentTime + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.2);
+                osc.start(); osc.stop(this.ctx.currentTime + 0.2);
+            },
+            playSuccess() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.type = 'square';
+                [440, 554, 659, 880].forEach((f, i) => {
+                    osc.frequency.setValueAtTime(f, this.ctx.currentTime + (i * 0.1));
+                });
+                gain.gain.setValueAtTime(0, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.2, this.ctx.currentTime + 0.1);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.5);
+                osc.start(); osc.stop(this.ctx.currentTime + 0.5);
+            },
+            speak(text) {
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.rate = 0.85; 
+                    window.speechSynthesis.speak(utterance);
+                }
+            }
+        };
+
+        const SpeakerIcon = () => (
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-8 h-8">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+            </svg>
+        );
+
+        // --- Game Data ---
+        const QUESTIONS = [
+            { id: 1, image: "👩🏽", type: "single_f", answer: "her", fullSentence: "What is her name?", subject: "Nancy" },
+            { id: 2, image: "👨🏻", type: "single_m", answer: "his", fullSentence: "What is his name?", subject: "Chin" },
+            { id: 3, image: "👩🏽👨🏻👧🏻", type: "plural", answer: "their", fullSentence: "What is their last name?", subject: "The Lopez Family" },
+            { id: 4, image: "👨🏿", type: "single_m", answer: "his", fullSentence: "What is his area code?", subject: "John" },
+            { id: 5, image: "⚽️👕", type: "plural", answer: "their", fullSentence: "What is their team name?", subject: "The Eagles" },
+            { id: 6, image: "👱‍♀️", type: "single_f", answer: "her", fullSentence: "What is her telephone number?", subject: "Jenna" }
+        ].sort(() => Math.random() - 0.5); // Shuffle on load
+
+        // --- Main App ---
+        function App() {
+            const [view, setView] = useState('start');
+            const [currentQ, setCurrentQ] = useState(0);
+            const [placedPronoun, setPlacedPronoun] = useState(null);
+            
+            const [flyingToken, setFlyingToken] = useState(null);
+            const [isError, setIsError] = useState(false);
+            const [isSuccess, setIsSuccess] = useState(false);
+            const [interactionDisabled, setInteractionDisabled] = useState(false);
+
+            const initGame = () => {
+                AudioEngine.init();
+                setCurrentQ(0);
+                resetTurn();
+                setView('play');
+            };
+
+            const resetTurn = () => {
+                setPlacedPronoun(null);
+                setFlyingToken(null);
+                setIsError(false);
+                setIsSuccess(false);
+                setInteractionDisabled(false);
+            };
+
+            const handleTap = (e, pronoun) => {
+                if (interactionDisabled) return;
+                setInteractionDisabled(true);
+
+                const q = QUESTIONS[currentQ];
+                
+                if (pronoun === q.answer) {
+                    // Correct! Setup animation
+                    const btnRect = e.target.getBoundingClientRect();
+                    const targetEl = document.getElementById('target-slot');
+                    const targetRect = targetEl.getBoundingClientRect();
+
+                    setFlyingToken({
+                        word: pronoun,
+                        width: btnRect.width,
+                        height: btnRect.height,
+                        startTop: btnRect.top,
+                        startLeft: btnRect.left,
+                        endTop: targetRect.top,
+                        endLeft: targetRect.left
+                    });
+
+                    setTimeout(() => {
+                        AudioEngine.playPop();
+                        setFlyingToken(null);
+                        setPlacedPronoun(pronoun);
+                        setIsSuccess(true);
+                        AudioEngine.speak(q.fullSentence);
+
+                        setTimeout(() => {
+                            if (currentQ + 1 < QUESTIONS.length) {
+                                setCurrentQ(prev => prev + 1);
+                                resetTurn();
+                            } else {
+                                AudioEngine.playSuccess();
+                                setView('end');
+                            }
+                        }, 2500);
+
+                    }, 500); // match flight duration
+
+                } else {
+                    // Incorrect
+                    AudioEngine.playError();
+                    setIsError(true);
+                    setTimeout(() => {
+                        setIsError(false);
+                        setInteractionDisabled(false);
+                    }, 500);
+                }
+            };
+
+            if (view === 'start') {
+                return (
+                    <div className="flex-1 flex flex-col items-center justify-center p-6 text-center animate-in">
+                        <div className="text-8xl mb-6 bg-slate-700 w-32 h-32 rounded-full flex items-center justify-center border-4 border-slate-600">🎒</div>
+                        <h1 className="text-5xl font-black mb-4 tracking-tight text-yellow-400">Pronoun Pocket</h1>
+                        <p className="text-xl text-slate-300 font-bold mb-12">Match the photo to the correct word: HIS, HER, or THEIR.</p>
+                        <button onClick={initGame} className="w-full bg-blue-500 text-white text-3xl font-black py-6 rounded-3xl thumb-btn">PLAY</button>
+                    </div>
+                );
+            }
+
+            if (view === 'end') {
+                return (
+                    <div className="flex-1 flex flex-col items-center justify-center p-6 text-center animate-in">
+                        <div className="text-8xl mb-6 animate-bounce">🏆</div>
+                        <h1 className="text-5xl font-black mb-4 text-green-400">Great Job!</h1>
+                        <p className="text-2xl text-slate-300 font-bold mb-12">You know your pronouns.</p>
+                        <button onClick={initGame} className="w-full bg-green-500 text-white text-3xl font-black py-6 rounded-3xl thumb-btn">Play Again</button>
+                    </div>
+                );
+            }
+
+            const q = QUESTIONS[currentQ];
+            // Split sentence around the blank to render dynamically
+            const sentenceParts = q.fullSentence.split(new RegExp(q.answer, 'i'));
+
+            return (
+                <div className="flex-1 flex flex-col pt-6 pb-8 px-4 overflow-y-auto min-h-0">
+                    
+                    {/* Header */}
+                    <div className="flex justify-between items-center mb-4 shrink-0">
+                        <div className="bg-slate-700 text-slate-300 px-4 py-2 rounded-full font-bold text-sm tracking-widest uppercase">
+                            {currentQ + 1} / {QUESTIONS.length}
+                        </div>
+                    </div>
+
+                    {/* Main Interaction Area */}
+                    <div className={`flex-1 flex flex-col items-center justify-center w-full min-h-[250px] shrink-0 ${isError ? 'shake' : ''}`}>
+                        
+                        {/* Photo Box */}
+                        <div className={`w-48 h-48 bg-slate-100 rounded-3xl mb-8 flex items-center justify-center text-7xl shadow-xl transition-all duration-300 ${isSuccess ? 'scale-110 bg-green-100' : ''}`}>
+                            {q.image}
+                        </div>
+
+                        {/* Sentence Container */}
+                        <div className="bg-slate-700/50 p-6 rounded-3xl w-full flex items-center justify-center text-2xl md:text-3xl font-bold text-slate-100 shadow-inner min-h-[120px] relative">
+                            <p className="text-center leading-loose">
+                                {sentenceParts[0]}
+                                <span id="target-slot" className={`sparkle-container h-10 ${isSuccess ? 'sparkle-glow text-yellow-400' : ''}`}>
+                                    {placedPronoun ? placedPronoun : <span className="text-transparent">____</span>}
+                                </span>
+                                {sentenceParts[1]}
+                            </p>
+                            
+                            {/* Audio Button embedded near text */}
+                            <button 
+                                onClick={() => AudioEngine.speak("What is... " + sentenceParts[1])}
+                                className="absolute -top-4 -right-2 bg-blue-500 p-3 rounded-full shadow-lg active:bg-blue-600"
+                            >
+                                <SpeakerIcon />
+                            </button>
+                        </div>
+                        <div className="text-slate-400 font-bold mt-4 tracking-widest uppercase text-sm">{q.subject}</div>
+                    </div>
+
+                    {/* Safe Zone: Big Thumb Buttons */}
+                    <div className="w-full flex gap-2 md:gap-3 mt-auto pt-6 pb-4 shrink-0">
+                        {['his', 'her', 'their'].map(p => (
+                            <button
+                                key={p}
+                                onClick={(e) => handleTap(e, p)}
+                                disabled={interactionDisabled}
+                                className={`flex-1 bg-yellow-400 text-slate-900 font-black text-2xl md:text-3xl py-5 rounded-2xl thumb-btn uppercase shrink-0
+                                    ${interactionDisabled && p !== q.answer ? 'opacity-50 grayscale' : ''}
+                                `}
+                            >
+                                {p}
+                            </button>
+                        ))}
+                    </div>
+
+                    {/* Flying Token Animation Element */}
+                    {flyingToken && (
+                        <div 
+                            className="flying-token bg-yellow-400 text-slate-900 rounded-2xl text-2xl md:text-3xl font-black uppercase"
+                            style={{
+                                width: flyingToken.width + 'px',
+                                height: flyingToken.height + 'px',
+                                top: flyingToken.startTop + 'px',
+                                left: flyingToken.startLeft + 'px',
+                                '--tx': (flyingToken.endLeft - flyingToken.startLeft) + 'px',
+                                '--ty': (flyingToken.endTop - flyingToken.startTop) + 'px',
+                                transform: 'translate(var(--tx), var(--ty)) scale(0.9)',
+                            }}
+                        >
+                            {flyingToken.word}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
